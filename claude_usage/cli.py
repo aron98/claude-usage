@@ -106,6 +106,7 @@ def _parser():
                                  default=os.path.expanduser("~/.local/bin"),
                                  help="where to link the command (default: ~/.local/bin)")  # fmt: skip
             command.add_argument("--no-link", action="store_true", help="do not link the command")
+            command.add_argument("--no-skill", action="store_true", help="do not add the skill")
 
     commands.add_parser("statusline", help="the status line command, run by Claude Code")
     return parser
@@ -177,6 +178,7 @@ def _run(argv):
             args.refresh_interval is not None,
             args.yes,
             args.dry_run,
+            with_skill=not args.no_skill,
         )
         return EXIT_OK if done or args.dry_run else EXIT_ERROR
 

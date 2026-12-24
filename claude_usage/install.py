@@ -26,6 +26,8 @@ class Layout:
         self.manifest = os.path.join(self.data, "install.json")
         self.backups = os.path.join(self.data, "backups")
         self.link = os.path.join(os.path.abspath(bin_dir), "claude-usage") if bin_dir else None
+        self.skill = os.path.join(self.app, "skills", "claude-usage")
+        self.skill_link = os.path.join(config_dir, "skills", "claude-usage")
 
 
 # --- settings.json -------------------------------------------------------------------
@@ -130,17 +132,32 @@ def _copy_app(layout):
     os.makedirs(os.path.join(fresh, "bin"), mode=0o700)
     source = os.path.join(paths.APP_ROOT, "bin", "claude-usage")
     shutil.copy2(source, os.path.join(fresh, "bin", "claude-usage"))
-    shutil.copytree(
-        os.path.join(paths.APP_ROOT, "claude_usage"),
-        os.path.join(fresh, "claude_usage"),
-        ignore=shutil.ignore_patterns("__pycache__"),
-    )
+    for folder in ("claude_usage", "skills"):
+        shutil.copytree(
+            os.path.join(paths.APP_ROOT, folder),
+            os.path.join(fresh, folder),
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
     shutil.rmtree(layout.app, ignore_errors=True)
     os.rename(fresh, layout.app)
 
 
-def _link_points_here(layout, link):
-    return bool(link) and os.path.islink(link) and os.readlink(link) == layout.launcher
+def _links_to(link, target):
+    return bool(link) and os.path.islink(link) and os.readlink(link) == target
+
+
+def _free_link(link, target):
+    """The link if it can be made or is ours already. Something else there is never replaced."""
+    if link and os.path.lexists(link) and not _links_to(link, target):
+        print("Note: %s already exists and stays as it is." % link)
+        return None
+    return link
+
+
+def _make_link(link, target):
+    if link and not os.path.lexists(link):
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        os.symlink(target, link)
 
 
 def _show(value):
@@ -161,7 +178,9 @@ def _confirmed(question, assume_yes):
         return False
 
 
-def install(config_dir, bin_dir, refresh_interval, interval_given, assume_yes, dry_run):
+def install(
+    config_dir, bin_dir, refresh_interval, interval_given, assume_yes, dry_run, with_skill=True
+):
     """Return True if installed, False if declined or a dry run."""
     layout = Layout(config_dir, bin_dir)
     raw, settings = _read_settings(layout.settings)
@@ -186,10 +205,8 @@ def install(config_dir, bin_dir, refresh_interval, interval_given, assume_yes, d
         status_line["refreshInterval"] = refresh_interval
     updated = dict(settings, statusLine=status_line)
 
-    link = layout.link
-    if link and not _link_points_here(layout, link) and os.path.lexists(link):
-        print("Note: %s already exists and stays as it is." % link)
-        link = None
+    link = _free_link(layout.link, layout.launcher)
+    skill_link = _free_link(layout.skill_link, layout.skill) if with_skill else None
 
     print("Change to %s, only the key statusLine:" % layout.settings)
     print("  before:\n%s" % _indented(_show(current)))
@@ -202,6 +219,8 @@ def install(config_dir, bin_dir, refresh_interval, interval_given, assume_yes, d
         print("  settings backup:   in %s" % layout.backups)
     if link:
         print("  command:           %s (link to the program)" % link)
+    if skill_link:
+        print("  skill for agents:  %s (link to the program)" % skill_link)
     if settings.get("disableAllHooks") is True:
         print("Warning: disableAllHooks is on in these settings. It also turns status lines off.")
     if dry_run:
@@ -234,10 +253,8 @@ def install(config_dir, bin_dir, refresh_interval, interval_given, assume_yes, d
     # Written before the settings, so the wrapped command is known from the first run on.
     _write(layout.manifest, json.dumps(record, indent=2).encode("utf-8"))
     _write(layout.settings, new_raw)
-    if link:
-        os.makedirs(os.path.dirname(link), exist_ok=True)
-        if not os.path.lexists(link):
-            os.symlink(layout.launcher, link)
+    _make_link(link, layout.launcher)
+    _make_link(skill_link, layout.skill)
     print("Installed. Open sessions pick it up on their own.")
     if backup:
         print("Backup: %s" % backup)
@@ -273,7 +290,11 @@ def uninstall(config_dir, assume_yes, dry_run):
     raw, settings = _read_settings(layout.settings)
     current = settings.get("statusLine")
     ours = _is_ours(current, layout)
-    link = manifest.get("link")
+    links = [
+        link
+        for link, target in ((manifest.get("link"), layout.launcher), (layout.skill_link, layout.skill))
+        if _links_to(link, target)
+    ]
     if ours:
         print("Change to %s, only the key statusLine:" % layout.settings)
         print("  before:\n%s" % _indented(_show(current)))
@@ -281,7 +302,7 @@ def uninstall(config_dir, assume_yes, dry_run):
     else:
         print("The status line in %s is not claude-usage. It stays as it is." % layout.settings)
     print("Removed: the program and its data in %s (backups stay)" % layout.data)
-    if _link_points_here(layout, link):
+    for link in links:
         print("Removed: %s" % link)
     if dry_run:
         print("Dry run: nothing was changed.")
@@ -298,7 +319,7 @@ def uninstall(config_dir, assume_yes, dry_run):
             os.unlink(layout.settings)
         else:
             _write(layout.settings, restored)
-    if _link_points_here(layout, link):
+    for link in links:
         os.unlink(link)
     shutil.rmtree(layout.app, ignore_errors=True)
     for name in ("install.json", "state.json", "state.json.tmp", "state.json.lock", "state.json.corrupt"):

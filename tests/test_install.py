@@ -170,6 +170,23 @@ class Install(ToolTest):
         with open(self.link) as handle:
             self.assertEqual(handle.read(), "other tool")
 
+    def test_skill(self):
+        skill = os.path.join(self.config_dir, "skills", "claude-usage")
+        self.do("install", "--yes", "--no-skill")
+        self.assertFalse(os.path.lexists(skill))
+        self.do("install", "--yes")
+        with open(os.path.join(skill, "SKILL.md"), encoding="utf-8") as handle:
+            self.assertTrue(handle.read().startswith("---\nname: claude-usage\n"))
+        self.do("uninstall", "--yes")
+        self.assertFalse(os.path.lexists(skill))
+
+    def test_existing_skill_of_that_name_is_kept(self):
+        skill = os.path.join(self.config_dir, "skills", "claude-usage")
+        os.makedirs(skill)
+        self.assertIn("already exists", self.do("install", "--yes"))
+        self.do("uninstall", "--yes")
+        self.assertTrue(os.path.isdir(skill))
+
     def test_uninstall_without_install(self):
         self.do("uninstall", "--yes", code=1)
 

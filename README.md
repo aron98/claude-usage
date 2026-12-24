@@ -38,6 +38,7 @@ OK, and only then run `install --yes`, because the command can't ask you by itse
 - wraps an existing status line: it keeps running and shows above the usage line. Its `padding`,
   `refreshInterval` and other options stay
 - copies the program to `~/.claude/claude-usage/app`, so you can move or delete this folder
+- links the skill as `~/.claude/skills/claude-usage` (`--no-skill` to leave it out)
 - links the command as `~/.local/bin/claude-usage` (`--bin-dir DIR` or `--no-link` to change that)
 
 Open sessions pick up the change on their own. Run `install` again to update the program (after `git pull`), or
@@ -51,7 +52,16 @@ private if your settings hold secrets.
 If the line doesn't appear: a `statusLine` in a project's or your organization's settings takes
 precedence over yours, `disableAllHooks` turns status lines off, and an untrusted folder shows none.
 
-## For agents: paste this into their instructions
+## For agents
+
+`install` adds a [skill](skills/claude-usage/SKILL.md), so Claude knows how to use the tool in every
+session. Just say, for example, "wind down the implementers at 80%", or type `/claude-usage`.
+
+Claude Code may ask for permission the first time, because the skill pre-approves the reading
+commands (`claude-usage`, `--json` and `wait`, never `install`). For unattended runs, allow
+`Skill(claude-usage)`.
+
+For agents that don't load your skills, paste this into their instructions:
 
 > **Subscription usage.** `claude-usage` prints how much of the 5-hour and 7-day limits is used,
 > for the whole account. `claude-usage --json` gives the same as JSON: read
