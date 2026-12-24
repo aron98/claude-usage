@@ -4,7 +4,8 @@ Lets Claude Code agents read how much of your subscription limits is used, and b
 usage reaches a percentage you choose.
 
 It only measures and reports. It never blocks, pauses or stops a session, denies a tool call, or
-tells an agent what to do. It makes no network requests and doesn't read credentials.
+tells an agent what to do. It makes no network requests and doesn't read credentials
+(only the one-line installer downloads something: this repo).
 
 This is an unofficial tool, not made or supported by Anthropic.
 
@@ -20,29 +21,39 @@ Needs macOS or Linux, Python 3.9 or later, and Claude Code signed in with a Pro,
 similar claude.ai plan. There is nothing else to install.
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/aron98/claude-usage/main/install.sh | bash
+```
+
+It shows the change to your Claude Code settings and asks before making it. To only see the change,
+or to pass other [install options](#commands), put them after `bash -s --`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/aron98/claude-usage/main/install.sh | bash -s -- --dry-run
+```
+
+Or from a clone, for example to read the code first:
+
+```sh
 git clone https://github.com/aron98/claude-usage.git
-cd claude-usage
-bin/claude-usage install --dry-run   # only shows the change
-bin/claude-usage install             # shows the change, then asks
+claude-usage/bin/claude-usage install
 ```
 
 Then run `claude-usage`. It has numbers after the next response in any open session. If the command
 isn't found, add `~/.local/bin` to your `PATH`.
 
-**If an agent installs it for you:** it should show you the output of `install --dry-run`, get your
-OK, and only then run `install --yes`, because the command can't ask you by itself there.
+**If an agent installs it for you:** it should show you the output with `--dry-run`, get your OK,
+and only then run it with `--yes`, because the command can't ask you by itself there.
 
-`install`:
+The installer:
 
 - changes only the `statusLine` key in `~/.claude/settings.json`, after a backup
 - wraps an existing status line: it keeps running and shows above the usage line. Its `padding`,
   `refreshInterval` and other options stay
-- copies the program to `~/.claude/claude-usage/app`, so you can move or delete this folder
+- copies the program to `~/.claude/claude-usage/app`, so a clone can be moved or deleted
 - links the skill as `~/.claude/skills/claude-usage` (`--no-skill` to leave it out)
 - links the command as `~/.local/bin/claude-usage` (`--bin-dir DIR` or `--no-link` to change that)
 
-Open sessions pick up the change on their own. Run `install` again to update the program (after `git pull`), or
-to change the timer with `--refresh-interval`.
+Open sessions pick up the change on their own. To update, run the same line again.
 
 `claude-usage uninstall` puts the previous status line back. If the settings file hasn't changed
 since the install, it is restored byte for byte. Otherwise only `statusLine` is changed. Backups
@@ -91,7 +102,8 @@ For agents that don't load your skills, paste this into their instructions:
 | `claude-usage --json` | [JSON report](#json) |
 | `claude-usage wait --at 80` | Blocks until the window is at 80% or more. Returns at once if it already is |
 | `claude-usage wait --reset` | Blocks until the window has reset. Returns at once if the last known window is over |
-| `claude-usage install`, `uninstall` | See above |
+| `claude-usage install` | See above. Options: `--dry-run`, `--yes`, `--refresh-interval SECONDS`, `--bin-dir DIR`, `--no-link`, `--no-skill` |
+| `claude-usage uninstall` | See above. Options: `--dry-run`, `--yes` |
 | `claude-usage statusline` | The status line command. Claude Code runs it |
 
 Options for `wait`: `--window 5h|7d`, `--timeout DURATION`, `--give-up-after DURATION`,
