@@ -8,7 +8,6 @@ DEFAULTS = {
     "threshold": 80,
     "stale_after": "15m",
     "give_up_after": "30m",
-    "refresh_interval": 10,
     "statusline": {
         "show": True,
         "segments": ["5h {5h_pct}%{5h_stale} (resets {5h_reset})", "7d {7d_pct}%{7d_stale}"],
@@ -69,11 +68,6 @@ def _json_percentage(value):
     percentage(value)
 
 
-def _whole_seconds(value):
-    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
-        raise ValueError("expected a whole number of seconds, at least 1, got %r" % (value,))
-
-
 def _window(value):
     if value not in ("5h", "7d"):
         raise ValueError('expected "5h" or "7d", got %r' % (value,))
@@ -97,7 +91,6 @@ CHECKS = {
     "threshold": _json_percentage,
     "stale_after": duration,
     "give_up_after": duration,
-    "refresh_interval": _whole_seconds,
     "statusline.show": _of_type(bool),
     "statusline.segments": _strings,
     "statusline.separator": _of_type(str),

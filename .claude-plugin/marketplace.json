@@ -1,0 +1,12 @@
+{
+  "name": "aron98",
+  "owner": { "name": "Áron Erdélyi", "url": "https://github.com/aron98" },
+  "description": "Subscription usage for Claude Code agents",
+  "plugins": [
+    {
+      "name": "usage-watch",
+      "source": "./",
+      "description": "Lets Claude read how much of your subscription limits is used, and be woken at a percentage you choose."
+    }
+  ]
+}

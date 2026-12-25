@@ -14,17 +14,14 @@ sys.path.insert(0, ROOT)
 TOOL = os.path.join(ROOT, "bin", "claude-usage")
 
 
-def payload(session="a", api_ms=0, five=None, seven=None, **extra):
-    """A status line payload. `five` and `seven` are (percentage, resets_at)."""
-    data = {"session_id": session, "cost": {"total_api_duration_ms": api_ms}}
-    limits = {}
-    for key, value in (("five_hour", five), ("seven_day", seven)):
-        if value:
-            limits[key] = {"used_percentage": value[0], "resets_at": value[1]}
-    if limits:
-        data["rate_limits"] = limits
-    data.update(extra)
-    return data
+def payload(session="a", five=None, seven=None, confirmed=True):
+    """What the mod sends. `five` and `seven` are (percentage, resets_at)."""
+    windows = {
+        key: {"used_percentage": value[0], "resets_at": value[1], "confirmed": confirmed}
+        for key, value in (("five_hour", five), ("seven_day", seven))
+        if value
+    }
+    return {"session_id": session, "windows": windows}
 
 
 class ToolTest(unittest.TestCase):
@@ -32,7 +29,7 @@ class ToolTest(unittest.TestCase):
         self.home = os.path.realpath(tempfile.mkdtemp(prefix="claude-usage-test-"))
         self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
         self.config_dir = os.path.join(self.home, ".claude")
-        self.state_path = os.path.join(self.config_dir, "claude-usage", "state.json")
+        self.state_path = os.path.join(self.config_dir, "claude-usage", "usage.json")
         self.now = int(time.time())
         self.env = {"PATH": os.environ["PATH"], "HOME": self.home, "TZ": "UTC", "LC_ALL": "C"}
 
@@ -46,16 +43,15 @@ class ToolTest(unittest.TestCase):
     def report(self, *args, env=None):
         return json.loads(self.run_tool("--json", *args, env=env).stdout)["windows"]
 
-    def collect(self, data, *args, **kwargs):
-        result = self.run_tool("statusline", *args, stdin=data, **kwargs)
+    def collect(self, data, **kwargs):
+        result = self.run_tool("record", stdin=data, **kwargs)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
     def respond(self, percentage, resets_in=3600, session="a", window="five"):
         """A session that reports `percentage` from a response just now."""
         value = {window: (percentage, self.now + resets_in)}
-        self.collect(payload(session, 0))
-        return self.collect(payload(session, 100, **value))
+        return self.collect(payload(session, **value))
 
     def write_config(self, data):
         path = os.path.join(self.home, ".config", "claude-usage", "config.json")
@@ -71,7 +67,7 @@ class ToolTest(unittest.TestCase):
             "confirmed_at": confirmed,
             "received_at": self.now if confirmed is None else confirmed,
         }
-        record = {"api_ms": 1, "reported": [], "windows": {window: reading}, "seen_at": self.now}
+        record = {"windows": {window: reading}, "seen_at": self.now}
         os.makedirs(os.path.dirname(self.state_path), exist_ok=True)
         temporary = self.state_path + ".test"
         with open(temporary, "w") as handle:
