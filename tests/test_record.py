@@ -1,6 +1,7 @@
 import fcntl
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -8,15 +9,14 @@ import unittest
 from helpers import TOOL, ToolTest, payload
 
 
-class StatusLine(ToolTest):
-    def plain(self, data, *args, **kwargs):
-        return self.collect(data, "--no-color", *args, **kwargs)
+class Record(ToolTest):
+    def plain(self, data, **kwargs):
+        return re.sub(r"\033\[[\d;]*m", "", self.collect(data, **kwargs))
 
-    def both(self, session="a", api_ms=100):
-        return payload(session, api_ms, five=(62, self.now + 60), seven=(31, self.now + 90000))
+    def both(self, session="a"):
+        return payload(session, five=(62, self.now + 60), seven=(31, self.now + 90000))
 
     def test_default_line(self):
-        self.collect(payload())
         self.assertRegex(self.plain(self.both()), r"^5h 62% \(resets .*\d\d:\d\d\) · 7d 31%$")
 
     def test_missing_rate_limits(self):
@@ -52,13 +52,13 @@ class StatusLine(ToolTest):
         self.assertTrue(self.report("--stale-after", "10m")["5h"]["stale"])
 
     def test_unconfirmed_is_stale(self):
-        self.collect(payload(five=(50, self.now + 60)))
+        self.collect(payload(five=(50, self.now + 60), confirmed=False))
         reading = self.report()["5h"]
         self.assertEqual((reading["confirmed_at"], reading["stale"]), (None, True))
 
     def test_garbage_input(self):
         for text in ("", "not json", "[]", "null", "\x00\xff", "[" * 100000):
-            result = self.run_tool("statusline", "--no-color", stdin=text)
+            result = self.run_tool("record", stdin=text)
             self.assertEqual((result.returncode, result.stdout), (0, "usage: no data yet"))
 
     def test_corrupt_state_recovers(self):
@@ -68,7 +68,7 @@ class StatusLine(ToolTest):
                 handle.write(text)
             result = self.run_tool("--json")
             self.assertEqual(result.returncode, 5)
-            self.assertIn("state.json", result.stderr)
+            self.assertIn("usage.json", result.stderr)
             self.assertIn("5h 62%", self.plain(self.both()))
             self.assertTrue(os.path.exists(self.state_path + ".corrupt"))
             self.assertEqual(self.report()["5h"]["used_percentage"], 62)
@@ -99,11 +99,11 @@ class StatusLine(ToolTest):
 
     def test_concurrent_writers(self):
         sessions = 12
-        command = [sys.executable, TOOL, "statusline"]
-        for api_ms in (0, 100):
+        command = [sys.executable, TOOL, "record"]
+        for _ in range(2):
             running = []
             for number in range(sessions):
-                data = payload("s%d" % number, api_ms, five=(number + 1, self.now + 3600))
+                data = payload("s%d" % number, five=(number + 1, self.now + 3600))
                 child = subprocess.Popen(
                     command, env=self.env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL
                 )
@@ -131,18 +131,16 @@ class StatusLine(ToolTest):
         self.write_config({"statusline": {"show": False}})
         self.assertEqual(self.plain(self.both()), "")
         self.assertEqual(self.report()["5h"]["used_percentage"], 62)
-        self.assertIn("5h 62%", self.plain(self.both(), "--show"))
 
     def test_format_and_colors(self):
         self.write_config({"statusline": {
             "segments": ["week {7d_pct}/{unknown}", "{5h_pct}"], "separator": " | ",
             "colors": {"warn": "1;35"},
         }})  # fmt: skip
-        self.collect(payload())
         line = self.collect(self.both())
         self.assertEqual(line, "week 31/{unknown} | \033[1;35m62\033[0m")
-        flags = ("--segment", "x{5h_pct}", "--no-color")
-        self.assertEqual(self.collect(self.both(), *flags), "x62")
+        self.write_config({"statusline": {"segments": ["x{5h_pct}"], "color": False}})
+        self.assertEqual(self.collect(self.both()), "x62")
 
     def test_broken_config_uses_defaults(self):
         self.write_config("{oops")

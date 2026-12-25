@@ -1,8 +1,7 @@
 """The state file: what each session last reported, and how that becomes one reading.
 
-Claude Code gives every session only the numbers from its own last API response, and a
-timed status line run repeats them unchanged. So the file keeps one record per session,
-and a record's time moves only when there is evidence of a new response.
+Each session knows only the numbers from its own last response, and responses overlap. So
+the file keeps one record per session, and `pick` finds the account's reading in them.
 """
 import fcntl
 import json
@@ -19,8 +18,7 @@ SAME_WINDOW = 300
 # covers long responses: the numbers arrive at the start, the evidence only at the end.
 OUTDATED_AFTER = 900
 
-SEEN_WRITE_INTERVAL = 10
-FORGET_AFTER = 86400
+FORGET_AFTER = 3600
 LOCK_WAIT = 0.3
 
 
@@ -91,13 +89,13 @@ def _lock(path):
 
 
 def record(path, payload, now):
-    """Merge one status line payload into the state file and return all sessions."""
+    """Merge one session's numbers into the state file and return all sessions."""
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     lock = _lock(path)
     try:
         sessions, problem = load(path)
         changed = apply(sessions, payload, now)
-        # Without the lock nothing is saved. The next run sees the same difference again.
+        # Without the lock nothing is saved. The next response brings the numbers again.
         if lock is not None:
             if problem:
                 os.replace(path, path + ".corrupt")
@@ -114,57 +112,40 @@ def record(path, payload, now):
 
 
 def _reported_windows(payload, now):
-    limits = payload.get("rate_limits")
+    given = payload.get("windows")
     found = {}
     for key in WINDOWS.values():
-        window = limits.get(key) if isinstance(limits, dict) else None
+        window = given.get(key) if isinstance(given, dict) else None
         if not isinstance(window, dict):
             continue
         percentage, resets_at = window.get("used_percentage"), window.get("resets_at")
         if is_number(percentage) and percentage >= 0 and is_number(resets_at) and resets_at > now:
-            found[key] = (percentage, resets_at)
+            found[key] = (percentage, resets_at, window.get("confirmed") is True)
     return found
 
 
 def apply(sessions, payload, now):
-    """Update the payload's session in place. Return whether that is worth saving."""
+    """Update the payload's session in place. Return whether anything changed."""
     session_id = payload.get("session_id")
-    if not isinstance(session_id, str) or not session_id:
-        return False
-    cost = payload.get("cost")
-    api_ms = cost.get("total_api_duration_ms") if isinstance(cost, dict) else None
-    api_ms = api_ms if is_number(api_ms) else None
-
-    old = sessions.get(session_id)
-    before = old or {"api_ms": None, "reported": [], "windows": {}, "seen_at": 0}
-    # Time spent on API requests grows with every response, a subagent's included.
-    responded = (
-        api_ms is not None and is_number(before.get("api_ms")) and api_ms > before["api_ms"]
-    )
     reported = _reported_windows(payload, now)
-    windows = dict(before["windows"])
-    for key, (percentage, resets_at) in reported.items():
-        last = windows.get(key)
-        same = last and (last["used_percentage"], last["resets_at"]) == (percentage, resets_at)
-        # A number that changes while the session runs came from the server too. One that
-        # only appears, as at startup, may be a saved one of unknown age.
-        moved = last and not same and key in (before.get("reported") or [])
-        if responded or moved:
-            confirmed_at = now
-        elif same or (last and not _beats(percentage, resets_at, last)):
+    if not isinstance(session_id, str) or not session_id or not reported:
+        return False
+    old = sessions.get(session_id, {"windows": {}})
+    windows = dict(old["windows"])
+    for key, (percentage, resets_at, confirmed) in reported.items():
+        # A number of unknown age counts only if it tells more than the last one.
+        if not confirmed and key in windows and not _beats(percentage, resets_at, windows[key]):
             continue
-        else:
-            confirmed_at = None
         windows[key] = {
             "used_percentage": percentage,
             "resets_at": resets_at,
-            "confirmed_at": confirmed_at,
+            "confirmed_at": now if confirmed else None,
             "received_at": now,
         }
-    new = {"api_ms": api_ms, "reported": sorted(reported), "windows": windows, "seen_at": now}
-    sessions[session_id] = new
-    ignoring_time = dict(new, seen_at=before["seen_at"])
-    return ignoring_time != old or abs(now - before["seen_at"]) >= SEEN_WRITE_INTERVAL
+    if windows == old["windows"]:
+        return False
+    sessions[session_id] = {"windows": windows, "seen_at": now}
+    return True
 
 
 def _beats(percentage, resets_at, last):
@@ -174,7 +155,7 @@ def _beats(percentage, resets_at, last):
 
 
 def forget(sessions, now):
-    """Drop sessions not seen for a day, unless a current reading comes from them."""
+    """Drop sessions not heard of for an hour, unless a current reading comes from them."""
     needed = {pick(sessions, window, now)["session"] for window in WINDOWS}
     for session_id in list(sessions):
         if now - sessions[session_id]["seen_at"] > FORGET_AFTER and session_id not in needed:

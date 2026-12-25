@@ -5,7 +5,7 @@ import os
 import sys
 import time
 
-from . import __version__, config, install, paths, report, state, wait
+from . import config, paths, report, state, wait
 
 EXIT_OK = EXIT_REACHED = 0
 EXIT_ERROR = 1
@@ -23,7 +23,7 @@ OUTCOMES = {
 
 EPILOG = """exit codes:
   0  done; for `wait --at`: the percentage is reached
-  1  error, or an install that was declined
+  1  error
   2  wrong arguments
   3  `wait --reset`: the window has reset
   4  `wait`: timed out
@@ -41,10 +41,10 @@ def _argument(convert):
     return parse
 
 
-def _whole_seconds(text):
-    if not text.isdigit() or int(text) < 1:
-        raise ValueError("expected a whole number of seconds, at least 1")
-    return int(text)
+def _version():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, ".claude-plugin", "plugin.json"), encoding="utf-8") as handle:
+        return json.load(handle)["version"]
 
 
 def _parser():
@@ -70,7 +70,7 @@ def _parser():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         parents=[common, reading],
     )
-    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument("--version", action="version", version=_version())
     commands = parser.add_subparsers(dest="command", metavar="COMMAND")
 
     waiting = commands.add_parser(
@@ -91,24 +91,7 @@ def _parser():
     waiting.add_argument("--poll", type=seconds, default=2.0, metavar="DURATION",
                          help="how often to look (default: 2s)")  # fmt: skip
 
-    for name, text in (
-        ("install", "add the status line to Claude Code's settings"),
-        ("uninstall", "restore the settings and remove the program"),
-    ):
-        command = commands.add_parser(name, parents=[common], help=text)
-        command.add_argument("--yes", action="store_true", help="do not ask")
-        command.add_argument("--dry-run", action="store_true", help="only show the change")
-        if name == "install":
-            command.add_argument("--refresh-interval", type=_argument(_whole_seconds),
-                                 metavar="SECONDS",
-                                 help="how often the status line runs (default: 10)")  # fmt: skip
-            command.add_argument("--bin-dir", metavar="DIR",
-                                 default=os.path.expanduser("~/.local/bin"),
-                                 help="where to link the command (default: ~/.local/bin)")  # fmt: skip
-            command.add_argument("--no-link", action="store_true", help="do not link the command")
-            command.add_argument("--no-skill", action="store_true", help="do not add the skill")
-
-    commands.add_parser("statusline", help="the status line command, run by Claude Code")
+    commands.add_parser("record", help="save a session's numbers, run by the mod")
     return parser
 
 
@@ -129,8 +112,8 @@ def _summary(args, stale_after, config_dir):
         for window, reading in readings.items():
             print(report.describe(window, reading, stale_after, now))
         if all(reading["status"] == "unknown" for reading in readings.values()):
-            print("No session has reported usage. Is the status line installed "
-                  "(claude-usage install) and a session open?")  # fmt: skip
+            print("No session has reported usage yet. Numbers arrive with the next response "
+                  "of a session that has the usage-watch plugin loaded.")  # fmt: skip
     usable = any(reading["status"] == "ok" for reading in readings.values())
     return EXIT_OK if usable else EXIT_NO_DATA
 
@@ -163,25 +146,9 @@ def _wait(args, settings, stale_after, config_dir):
 def _run(argv):
     args = _parser().parse_args(argv)
     config_dir = paths.claude_dir(getattr(args, "config_dir", None))
-    if args.command == "uninstall":
-        done = install.uninstall(config_dir, args.yes, args.dry_run)
-        return EXIT_OK if done or args.dry_run else EXIT_ERROR
-
     settings, problems = config.load(paths.config_file(getattr(args, "config", None)))
     for problem in problems:
         print("claude-usage: %s (using the default)" % problem, file=sys.stderr)
-    if args.command == "install":
-        done = install.install(
-            config_dir,
-            None if args.no_link else args.bin_dir,
-            args.refresh_interval or settings["refresh_interval"],
-            args.refresh_interval is not None,
-            args.yes,
-            args.dry_run,
-            with_skill=not args.no_skill,
-        )
-        return EXIT_OK if done or args.dry_run else EXIT_ERROR
-
     stale_after = getattr(args, "stale_after", None) or config.duration(settings["stale_after"])
     if args.command == "wait":
         return _wait(args, settings, stale_after, config_dir)
@@ -193,7 +160,7 @@ def main(argv):
         code = _run(argv)
         sys.stdout.flush()
         return code
-    except (install.InstallError, OSError) as error:
+    except OSError as error:
         print("claude-usage: %s" % error, file=sys.stderr)
         return EXIT_ERROR
     except KeyboardInterrupt:

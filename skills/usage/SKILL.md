@@ -1,5 +1,5 @@
 ---
-name: claude-usage
+name: usage
 description: Read how much of the Claude subscription limits (5-hour and 7-day windows) is used, and get woken when usage reaches a percentage or a window resets. Use when the user asks about remaining usage or limits, or ties work to them, such as "wind down the agents at 80%", "stop starting new work when we are near the limit" or "continue after the reset".
 allowed-tools: Bash(claude-usage), Bash(claude-usage --json), Bash(claude-usage wait *)
 ---
@@ -47,9 +47,10 @@ to watch the next window.
 
 ## If it doesn't work
 
-- **Command not found:** try `~/.local/bin/claude-usage`. If that is missing too, the tool isn't
-  installed. Point the user to https://github.com/aron98/claude-usage and don't install it unasked,
-  because that changes their Claude Code settings.
-- **"no reading yet":** numbers arrive with the next response of an interactive session that shows
-  a status line. `claude -p` and Agent SDK runs don't report any.
+- **Command not found:** the command comes with the `usage-watch` plugin and is on the `PATH` of the
+  Bash tool only. If it's missing, the plugin isn't loaded in this session. Point the user to
+  https://github.com/aron98/claude-usage and don't install it unasked.
+- **"no reading yet":** numbers arrive with the next model response in any session that has the
+  plugin loaded. If none come, mods may be turned off (`disableAllHooks`, `--safe-mode`, or an
+  organization's policy), or the session isn't signed in with a subscription.
 - Don't look for the numbers elsewhere, such as in credentials or undocumented endpoints.
