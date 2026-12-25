@@ -20,8 +20,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python: ["3.9", "3.x"]
+        include:
+          - { os: ubuntu-latest, python: "3.x" }
+          # The oldest supported Python. Newer Ubuntu images have no build of it.
+          - { os: ubuntu-24.04, python: "3.9" }
+          # Also the version that Apple ships.
+          - { os: macos-latest, python: "3.9" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
